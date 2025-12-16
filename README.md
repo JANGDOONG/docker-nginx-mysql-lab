@@ -1,46 +1,56 @@
-# Nginx + MySQL (Docker Compose)
+# Docker Compose 3-Tier Practice (nginx + Flask + MySQL)
 
-## 목적
-- Docker Compose로 web + db 환경을 구성
-- 컨테이너는 휘발성이므로 설정과 데이터를 외부로 분리
-- 민감정보는 .env로 관리하고 GitHub에는 포함하지 않음
+## 목적 (Why)
+- Docker를 암기용이 아니라 구조 이해 관점으로 학습
+- Docker Compose 기반 3-Tier(Web → App → DB) 요청 흐름을 직접 구성
+- 왜 이런 구조를 선택했는지 설명 가능한 상태를 목표로 함
 
-## 구성
-- web: nginx
-- db: mysql
-- db_data: MySQL 데이터 영속화를 위한 named volume
+## 아키텍처 (Architecture)
+외부 사용자 → nginx(web) → Flask(app) → MySQL(db)
 
-## 파일 구조
-- docker-compose.yml : 전체 서비스 설계도
-- nginx/default.conf : nginx 설정 파일 (read-only 마운트)
-- .env : DB 계정/비밀번호 등 민감정보 (로컬 전용)
-- .gitignore : .env Git 추적 제외
+External Client
+  |
+  v
+nginx (web) :8080   [public]
+  |
+  v
+Flask (app) :5000   [internal]
+  |
+  v
+MySQL (db) :3306    [internal only]
+
+## 구성 요소 (Services)
+- web: nginx (외부 진입점, reverse proxy)
+- app: Flask (요청 처리 API)
+- db: MySQL (내부 전용 DB, 외부 미노출)
+- db_data: MySQL 데이터 영속화를 위한 volume
+- 민감정보는 .env로 관리하며 GitHub에는 포함하지 않음
+
+## 구현된 API (구조 검증용)
+- GET /api/health -> {"status":"ok"}
+- GET /api/db -> {"db":"ok"}
+- GET /api/time -> {"time":"YYYY-MM-DD HH:MM:SS"}
+  * 기본 UTC
+  * TZ=Asia/Seoul 설정 시 로컬 시간 가능
+
+## 트러블슈팅
+- /api/time 404 발생
+  원인:
+  - @app.route 데코레이터 누락
+  - app.run() 아래에 라우트 정의
+  해결:
+  - 모든 라우트는 @app.route 사용
+  - 모든 라우트는 app.run() 위에 정의
 
 ## 실행 방법
+docker compose up -d --build
+curl http://localhost:8080/api/health
+curl http://localhost:8080/api/db
+curl http://localhost:8080/api/time
+docker compose down
 
-    docker compose up -d
-    docker compose ps
-    curl -i http://localhost:8080
-
-## 볼륨 검증 (DB 데이터 유지 확인)
-- MySQL 컨테이너에서 테스트 데이터를 생성한다.
-- 컨테이너를 삭제 후 재생성한다.
-- 동일한 데이터가 유지되는 것을 확인한다.
-
-### 검증 절차
-
-    docker exec -it db-mysql mysql -ujangdong -p dongdb
-
-    CREATE TABLE test (id INT PRIMARY KEY, msg VARCHAR(50));
-    INSERT INTO test VALUES (1, 'hello volume');
-    SELECT * FROM test;
-
-    docker compose down
-    docker compose up -d
-    docker exec -it db-mysql mysql -ujangdong -p dongdb -e "SELECT * FROM test;"
-
-## 보안 고려
-- .env로 민감정보 분리 후 .gitignore로 GitHub 노출 방지
-- DB 포트를 외부에 노출하지 않고 내부 네트워크로만 통신
-- nginx 설정 파일을 read-only(:ro)로 마운트하여 설정 위변조 방지
+## 보안 관점
+- DB 포트 외부 미노출로 공격면 최소화
+- 외부 노출은 nginx만 수행하여 역할 분리
+- .env 사용 + .gitignore로 민감정보 보호
 
